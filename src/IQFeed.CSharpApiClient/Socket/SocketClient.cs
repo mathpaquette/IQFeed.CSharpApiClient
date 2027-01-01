@@ -101,10 +101,11 @@ namespace IQFeed.CSharpApiClient.Socket
 
         protected virtual void ProcessReceive(SocketAsyncEventArgs e)
         {
-            // check if the remote host closed the connection
-            if (e.BytesTransferred > 0 && e.SocketError == SocketError.Success)
+            try
             {
-                try
+                // a receive that completes synchronously raises no event, so loop here: recursion would overflow the stack on a large response
+                // the loop ends when a receive is pending, the remote host closed the connection or the receive failed
+                while (e.BytesTransferred > 0 && e.SocketError == SocketError.Success)
                 {
                     _socketMessageHandler.Write(e.Buffer, e.Offset, e.BytesTransferred);
                     var count = _socketMessageHandler.TryRead(out var readBytes);
@@ -117,22 +118,20 @@ namespace IQFeed.CSharpApiClient.Socket
                         // inform that the socket just received complete message
                         MessageReceived.RaiseEvent(this, _socketMessageEventArgs);
                     }
-                
+
                     // don't attempt another receive if socket is already disposed
                     if (_disposed)
                         return;
 
-                    var willRaiseEvent = _clientSocket?.ReceiveAsync(e) ?? false;
-                    if (!willRaiseEvent)
-                    {
-                        ProcessReceive(e);
-                    }
+                    var willRaiseEvent = _clientSocket.ReceiveAsync(e);
+                    if (willRaiseEvent)
+                        return;
                 }
-                catch(ObjectDisposedException)
-                {
-                    if(!_disposed) throw; // something wrong
-                    // otherwise don't care as the receive is closing anyway
-                }
+            }
+            catch(ObjectDisposedException)
+            {
+                if(!_disposed) throw; // something wrong
+                // otherwise don't care as the receive is closing anyway
             }
         }
 
